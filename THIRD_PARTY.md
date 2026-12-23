@@ -206,3 +206,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## [Skoda Octavia Combi 1U 1998](https://sketchfab.com/3d-models/skoda-octavia-combi-1u-1998-0badfb448123432aa186175ccbf89849)
+
+Автор szymonpasterczyk734, лицензия [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). От исходной модели взяты капот, передние крылья, форма стёкол фар и изгиб лобового стекла. Остальные детали и текстуры переделаны menstryo для мода GTA San Andreas, затем модель упрощена для этой игры.
