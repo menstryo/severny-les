@@ -2231,6 +2231,7 @@ const roomText={
  "Код комнаты":["Room code","Raumcode","Code de la salle","Código de sala","Código da sala","رمز الغرفة","ルームコード","房间代码"],
  "До шести машин на одной трассе. Создай комнату и передай код друзьям.":["Up to six cars on one course. Create a room and share the code with friends.","Bis zu sechs Autos auf einer Strecke. Erstelle einen Raum und teile den Code.","Jusqu’à six voitures sur le même parcours. Crée une salle et partage le code.","Hasta seis coches en la misma pista. Crea una sala y comparte el código.","Até seis carros na mesma pista. Crie uma sala e compartilhe o código.","حتى ست سيارات على مسار واحد. أنشئ غرفة وشارك الرمز مع أصدقائك.","同じコースを最大6台で走れます。ルームを作成し、コードを共有しましょう。","最多六辆车同场行驶。创建房间并把代码发给朋友。"],
  "Игроки соединяются напрямую и могут узнать IP-адреса друг друга.":["Players connect directly and may see each other’s IP addresses.","Spieler verbinden sich direkt und können ihre IP-Adressen sehen.","Les joueurs se connectent directement et peuvent voir leurs adresses IP.","Los jugadores se conectan directamente y pueden ver sus direcciones IP.","Os jogadores se conectam diretamente e podem ver os endereços IP uns dos outros.","يتصل اللاعبون مباشرة وقد يرى بعضهم عناوين IP لبعض.","プレイヤー同士が直接接続するため、IPアドレスが相手に見える場合があります。","玩家之间直接连接，可能看到彼此的 IP 地址。"],
+ "Если напрямую не выходит, имена и положение машин идут через публичный сервер HiveMQ.":["If that fails, names and car positions go through the public HiveMQ server.","Klappt das nicht, laufen Namen und Fahrzeugpositionen über den öffentlichen HiveMQ-Server.","En cas d’échec, les noms et positions passent par le serveur public HiveMQ.","Si no es posible, los nombres y posiciones pasan por el servidor público HiveMQ.","Se não der, nomes e posições passam pelo servidor público HiveMQ.","إذا تعذّر ذلك، تمر الأسماء ومواقع السيارات عبر خادم HiveMQ العام.","直接接続できない場合、名前と車の位置は公開HiveMQサーバーを経由します。","若无法直连，名称和车辆位置将通过 HiveMQ 公共服务器传输。"],
  "Соединяем…":["Connecting…","Verbinde…","Connexion…","Conectando…","Conectando…","جارٍ الاتصال…","接続中…","正在连接…"],
  "Скопировать код":["Copy code","Code kopieren","Copier le code","Copiar código","Copiar código","نسخ الرمز","コードをコピー","复制代码"],
  "Скопировать приглашение":["Copy invite link","Einladung kopieren","Copier l’invitation","Copiar invitación","Copiar convite","نسخ رابط الدعوة","招待リンクをコピー","复制邀请链接"],
@@ -47420,7 +47421,7 @@ void main() {
     const FIELDS = 15, LIMITS = [1e9, 1e9, 1e12, 1e7, 1e7, 50, 1e4, 7, 7, 120, 120, 20, 7, 255, 1e7];
     const players = /* @__PURE__ */ new Map(), links = /* @__PURE__ */ new Map();
     let peer = null, host = false, code = "", phase = "off", me = -1, course = "", race = null, client = null;
-    let upstream = null, half = 0.04, sequence = 0, raceId = 0, beat = 0, lastBeat = 0, waiting = 0, joining = 0, attempt = 0, revision = 0;
+    let relay = null, upstream = null, half = 0.04, sequence = 0, raceId = 0, beat = 0, lastBeat = 0, waiting = 0, joining = 0, attempt = 0, revision = 0;
     const now = () => performance.now();
     const cleanName = (text) => Array.from(driverBook.clean(String(text ?? ""))).slice(0, 20).join("");
     const cleanCode = (text) => String(text ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
@@ -47436,6 +47437,130 @@ void main() {
       }
       return { debug: 0 };
     }
+    // Some networks never allow a direct connection. A public MQTT broker then
+    // carries the same messages. This is the small part of MQTT 3.1.1 we need.
+    const RELAY = "wss://broker.hivemq.com:8884/mqtt", TOPIC = "minus34/room/v1/";
+    function openRelay(topic, receive2, ready2) {
+      const encode = new TextEncoder(), decode = new TextDecoder();
+      const field = (text) => {
+        const b = encode.encode(text);
+        return [b.length >> 8, b.length & 255, ...b];
+      };
+      const packet = (head, body) => {
+        const size = [];
+        let n = body.length;
+        do {
+          size.push(n > 127 ? n % 128 | 128 : n);
+          n = Math.floor(n / 128);
+        } while (n);
+        return new Uint8Array([head, ...size, ...body]);
+      };
+      let socket = null, live = false, over = false, pulse = 0, buffer = new Uint8Array(0), url = RELAY;
+      try {
+        const own = localStorage.getItem("minus34.room.relay");
+        if (/^wss?:\/\//.test(own || "")) url = own;
+      } catch {
+      }
+      function take(bytes) {
+        const joined = new Uint8Array(buffer.length + bytes.length);
+        joined.set(buffer);
+        joined.set(bytes, buffer.length);
+        buffer = joined;
+        for (; ; ) {
+          let at = 1, size = 0, scale = 1, byte = 128;
+          while (byte & 128) {
+            if (at >= buffer.length || at > 4) return;
+            byte = buffer[at++];
+            size += (byte & 127) * scale;
+            scale *= 128;
+          }
+          if (size > 65536) return socket.close();
+          if (buffer.length < at + size) return;
+          const type = buffer[0] >> 4, body = buffer.subarray(at, at + size);
+          buffer = buffer.slice(at + size);
+          if (type === 2) {
+            if (body[1] !== 0) return socket.close();
+            socket.send(packet(130, [0, 1, ...field(topic), 0]));
+          } else if (type === 9) {
+            live = true;
+            ready2?.();
+          } else if (type === 3) {
+            try {
+              receive2(JSON.parse(decode.decode(body.subarray(2 + (body[0] << 8 | body[1])))));
+            } catch {
+            }
+          }
+        }
+      }
+      function dial() {
+        if (over) return;
+        buffer = new Uint8Array(0);
+        const mine = socket = new WebSocket(url, "mqtt");
+        mine.binaryType = "arraybuffer";
+        mine.onopen = () => mine.send(packet(16, [...field("MQTT"), 4, 2, 0, 60, ...field("m34" + crypto.randomUUID().replaceAll("-", "").slice(0, 18))]));
+        mine.onmessage = (e) => {
+          if (!over) take(new Uint8Array(e.data));
+        };
+        mine.onclose = () => {
+          live = false;
+          if (!over) setTimeout(dial, 2e3);
+        };
+      }
+      dial();
+      pulse = setInterval(() => live && socket.send(new Uint8Array([192, 0])), 2e4);
+      return {
+        get pending() {
+          return socket?.bufferedAmount ?? 0;
+        },
+        publish(to, data) {
+          if (live && socket.readyState === 1) socket.send(packet(48, [...field(to), ...encode.encode(JSON.stringify(data))]));
+        },
+        close() {
+          over = true;
+          clearInterval(pulse);
+          socket?.close();
+        }
+      };
+    }
+    // Looks like a PeerJS connection to the rest of this module.
+    function relayLink(channel, to, wrap) {
+      const handlers = {};
+      return {
+        open: true,
+        relayed: true,
+        sent: /* @__PURE__ */ new Map(),
+        dataChannel: {
+          get bufferedAmount() {
+            return channel.pending;
+          }
+        },
+        on(name, fn) {
+          (handlers[name] ??= []).push(fn);
+        },
+        emit(name, value) {
+          handlers[name]?.forEach((fn) => fn(value));
+        },
+        send(data) {
+          channel.publish(to, wrap(data));
+        },
+        close() {
+          this.open = false;
+        }
+      };
+    }
+    function hostRelay(token) {
+      const guests = /* @__PURE__ */ new Map(), channel = relay = openRelay(TOPIC + code + "/host", (m) => {
+        if (token !== attempt || !m || typeof m.f !== "string" || !/^[0-9a-f]{32}$/.test(m.f) || !m.d) return;
+        let link = guests.get(m.f);
+        if (!link?.open) {
+          if (m.d.k !== "hi" || phase !== "on" || links.size + 1 >= SEATS + 4) return;
+          link = relayLink(channel, TOPIC + code + "/" + m.f, (d) => d);
+          guests.set(m.f, link);
+          welcome(link);
+        }
+        link.emit("data", m.d);
+      });
+    }
     function newPlayer(id, name, slot) {
       return { id, name, slot, result: null, state: null, offset: null, lag: 0, seen: 0, loaded: 0, pose: null, error: null };
     }
@@ -47445,7 +47570,8 @@ void main() {
       clearTimeout(waiting);
       clearTimeout(joining);
       const old = peer, was = phase;
-      peer = upstream = race = null;
+      relay?.close();
+      relay = peer = upstream = race = null;
       players.clear();
       links.clear();
       phase = "off";
@@ -47463,6 +47589,11 @@ void main() {
       if (!link?.open) return;
       // A late position is useless. Drop it instead of queueing behind others.
       if (data.k === "s" && (link.dataChannel?.bufferedAmount ?? 0) > 16384) return;
+      if (data.k === "s" && link.relayed) {
+        const from = data.id ?? -1, at = now();
+        if (at - (link.sent.get(from) ?? 0) < 45) return;
+        link.sent.set(from, at);
+      }
       try {
         link.send(data);
       } catch {
@@ -47670,6 +47801,7 @@ void main() {
         me = 0;
         players.set(0, newPlayer(0, cleanName(name), 0));
         phase = "on";
+        hostRelay(token);
         beat = setInterval(() => {
           for (const [id, link] of links) if (now() - link.heard > 2e4) drop(id);
         }, 2e3);
@@ -47697,26 +47829,57 @@ void main() {
       phase = "joining";
       code = target;
       changed();
-      const p = peer = new window.Peer(peerOptions().host ? "minus34-guest-" + crypto.randomUUID() : void 0, peerOptions());
-      joining = setTimeout(() => token === attempt && close("Не удалось соединиться с хозяином комнаты"), 2e4);
-      p.on("open", () => {
-        if (token !== attempt || upstream) return;
-        const link = upstream = p.connect(PREFIX + target, { reliable: false, serialization: "json" });
-        link.on("open", () => {
-          if (token !== attempt) return;
-          lastBeat = now();
-          transmit(link, { k: "hi", v: PROTOCOL, name: cleanName(name) });
-          beat = setInterval(() => {
-            if (now() - lastBeat > 2e4) return close("Связь с хозяином потеряна");
-            transmit(link, { k: "p", t: Math.round(now() * 10) / 10, h: half });
-          }, 1e3);
+      let missing = false, rescue = 0;
+      const live = () => token === attempt;
+      joining = setTimeout(() => live() && close(missing ? "Комната не найдена" : "Не удалось соединиться с хозяином комнаты"), 22e3);
+      function greet(link) {
+        lastBeat = now();
+        transmit(link, { k: "hi", v: PROTOCOL, name: cleanName(name) });
+        clearInterval(beat);
+        beat = setInterval(() => {
+          if (now() - lastBeat > 2e4) return close("Связь с хозяином потеряна");
+          transmit(link, { k: "p", t: Math.round(now() * 10) / 10, h: half });
+        }, 1e3);
+      }
+      function useRelay() {
+        clearTimeout(rescue);
+        if (!live() || relay || phase === "on") return;
+        const direct = upstream, old = peer, id = crypto.randomUUID().replaceAll("-", "");
+        peer = upstream = null;
+        direct?.close();
+        old?.destroy();
+        const channel = relay = openRelay(TOPIC + target + "/" + id, (m) => {
+          if (live()) receive(m);
+        }, () => {
+          // After a dropped socket the host still knows this guest.
+          // Silence on a working relay means that nobody hosts this code.
+          missing = true;
+          if (live() && phase !== "on") greet(upstream);
         });
-        link.on("data", (m) => token === attempt && receive(m));
-        link.on("close", () => token === attempt && close("Связь с хозяином потеряна"));
+        upstream = relayLink(channel, TOPIC + target + "/host", (d) => ({ f: id, d }));
+      }
+      const p = peer = new window.Peer(peerOptions().host ? "minus34-guest-" + crypto.randomUUID() : void 0, peerOptions());
+      rescue = setTimeout(useRelay, 5e3);
+      p.on("open", () => {
+        if (!live() || upstream || relay) return;
+        const link = upstream = p.connect(PREFIX + target, { reliable: false, serialization: "json" });
+        const mine = () => live() && upstream === link;
+        link.on("open", () => {
+          if (!mine()) return;
+          clearTimeout(rescue);
+          greet(link);
+        });
+        link.on("data", (m) => mine() && receive(m));
+        link.on("close", () => {
+          if (!mine()) return;
+          if (phase === "on") close("Связь с хозяином потеряна");
+          else useRelay();
+        });
       });
       p.on("error", (e) => {
-        if (token !== attempt || phase === "on") return;
-        close(e.type === "peer-unavailable" ? "Комната не найдена" : "Сервер комнат не отвечает");
+        if (!live() || relay || phase === "on") return;
+        missing = e.type === "peer-unavailable";
+        useRelay();
       });
       return true;
     }
@@ -47724,11 +47887,14 @@ void main() {
       if (phase === "off") return;
       if (host) broadcast({ k: "end" });
       else transmit(upstream, { k: "bye" });
-      const old = peer;
-      peer = null;
+      const old = peer, channel = relay;
+      peer = relay = null;
       close();
       // Give the farewell a moment to leave before the channel is torn down.
-      setTimeout(() => old?.destroy(), 250);
+      setTimeout(() => {
+        old?.destroy();
+        channel?.close();
+      }, 250);
     }
     window.addEventListener("pagehide", () => {
       if (host) broadcast({ k: "end" });
@@ -64577,7 +64743,7 @@ ${phoneLayout ? `         for(int i=0;i<6;i++){
           title.textContent = tr("Онлайн");
           shut.setAttribute("aria-label", tr("Закрыть"));
           about.textContent = tr("До шести машин на одной трассе. Создай комнату и передай код друзьям.");
-          fine.textContent = tr("Игроки соединяются напрямую и могут узнать IP-адреса друг друга.");
+          fine.textContent = tr("Игроки соединяются напрямую и могут узнать IP-адреса друг друга.") + " " + tr("Если напрямую не выходит, имена и положение машин идут через публичный сервер HiveMQ.");
           const busy = northOnline.phase === "opening" || northOnline.phase === "joining";
           create.textContent = tr(busy ? "Соединяем…" : "Создать комнату");
           create.disabled = enter.disabled = field.disabled = busy;
