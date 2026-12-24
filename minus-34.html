@@ -1971,6 +1971,10 @@ html.handheld body.north.home.driverPage #intro h1[dir]{
 @media(max-height:560px){.handheld .north #home #chooseMode svg{display:none}.handheld .north #home #chooseMode button{justify-content:center;font-size:15px!important;letter-spacing:0}}
 @media(max-height:560px){.handheld .north #home #chooseMode button{gap:0;padding:0 6px}.handheld .north #home #chooseMode span{margin:0;padding:0;text-indent:0;letter-spacing:-.01em}.handheld .north #home #chooseMode{grid-template-columns:1.8fr 1fr}}
 @media(max-width:560px){.handheld .north.drive #quick{left:auto;right:var(--edgeR,14px);transform:none}}
+
+.north #cars button{padding:0 10px}
+.north #home .rows>*{padding-left:14px}
+@media(min-width:1600px) and (min-height:900px){.north #home,.north #homeKeys{zoom:1.22}}
 </style>
 </head>
 <body>
@@ -53110,11 +53114,14 @@ varying vec3 P,N;void main(){gl_FragColor=vec4(winterFog(vec3(.113,.087,.074)*wi
       return f * f * (3 - 2 * f);
     };
     // 0: the original saloon. 1: Octavia Tour 1.9 TDI, remapped, four-wheel drive.
-    let chipped = true;
+    let chipped = true, ride = "octavia";
     try {
-      chipped = localStorage.getItem("minus34.car") !== "stock";
+      ride = { stock: "stock", f10: "f10" }[localStorage.getItem("minus34.car")] ?? "octavia";
     } catch {
     }
+    // 2: BMW F10. Same drivetrain numbers as the Octavia, its own body and cabin.
+    chipped = ride !== "stock";
+    const octavia = ride === "octavia", f10 = ride === "f10";
     const gearRatios = [];
     const setGears = () => Object.assign(gearRatios, chipped ? [0, 9.6, 5.7, 3.9, 2.85, 2.15] : [0, 11.45, 7.36, 5.09, 3.98, 3.1]);
     setGears();
@@ -53191,7 +53198,6 @@ varying vec3 P,N;void main(){gl_FragColor=vec4(winterFog(vec3(.113,.087,.074)*wi
         wakeAge: 2,
         easy: 0,
         planSide: 0,
-        idle: 9,
         crashes: 0,
         crashing: false,
         crashed: false,
@@ -53945,7 +53951,7 @@ varying vec3 P,N;void main(){gl_FragColor=vec4(winterFog(vec3(.113,.087,.074)*wi
       const gripping = reverse ? 0 : (1 - smoothEdge(0.13, 0.25, abs(c.beta))) * (1 - smoothEdge(0.04, 0.4, c.hand)) * (1 - drift);
       request = mix(request, driveClamp(ownLine, -0.555, 0.555), gripping);
       // Easy steering. A key asks for a sideways speed, not for a wheel angle, and
-      // the car is held to that line. Hands off, it settles in the nearest lane.
+      // the car is held to that line. Hands off, it runs straight along the road.
       c.easy = respond(c.easy, input.easy && !reverse && !c.crashing && c.hand < 0.05 && !input.handbrake ? 1 : 0, input.handbrake ? 14 : 5, h2);
       const held = c.easy * smoothEdge(3.5, 8, c.u);
       let planYaw = 0;
@@ -53953,28 +53959,19 @@ varying vec3 P,N;void main(){gl_FragColor=vec4(winterFog(vec3(.113,.087,.074)*wi
         const here = Math.atan(roadSlope(c.s)), facing = cos(c.body - here) >= 0 ? 1 : -1, away = c.s + facing * 0.1 * c.u;
         const bend = (Math.atan(roadSlope(away + 5)) - Math.atan(roadSlope(away - 5))) / 10;
         const follow = bend * c.u * facing, side = (c.x - roadX(c.s)) * cos(here) * facing;
-        const top = 1.6 + 4 * smoothEdge(8, 30, c.u) + 1.5 * smoothEdge(40, 70, c.u);
-        let ask = 0;
-        if (abs(raw) > 0.03) {
-          c.idle = 0;
-          ask = raw * (0.55 + 0.45 * abs(raw)) * top;
-          // At speed the edge of the asphalt holds the car like a soft kerb.
-          if (raw * side > 0) ask *= 1 - smoothEdge(9.7, 11.3, abs(side)) * smoothEdge(12, 20, c.u);
-        } else {
-          c.idle += h2;
-          const goes = side + c.planSide * 0.3;
-          let lane = laneAt[0];
-          for (const at of laneAt) for (const k of [-1, 1]) if (abs(k * at - goes) < abs(lane - goes)) lane = k * at;
-          const most = 1.6 + 1.8 * smoothEdge(0.05, 0.5, c.idle) + 3 * smoothEdge(11, 14, abs(side));
-          ask = driveClamp((lane - side) * 1.7, -most, most);
-        }
-        c.planSide = respond(c.planSide, ask, abs(raw) > 0.03 ? 9 : 7.5, h2);
+        const top = 2.4 + 6.4 * smoothEdge(6, 30, c.u) + 2.8 * smoothEdge(40, 68, c.u);
+        let ask = raw * (0.6 + 0.4 * abs(raw)) * top;
+        // At speed the edge of the asphalt holds the car like a soft kerb.
+        if (raw * side > 0) ask *= 1 - smoothEdge(9.4, 11.4, abs(side + 0.22 * c.planSide)) * smoothEdge(12, 20, c.u);
+        // Left on the verge at speed, the car comes back to the asphalt by itself.
+        if (abs(raw) < 0.03 && abs(side) > 11) ask = -Math.sign(side) * min(3, abs(side) - 10.6) * smoothEdge(8, 16, c.u);
+        c.planSide = respond(c.planSide, ask, 13, h2);
         const line = here + (facing < 0 ? PI : 0) + Math.asin(driveClamp(c.planSide / max(6, c.u), -0.5, 0.5));
         const turnTo = (a) => Math.atan2(sin(a), cos(a));
-        planYaw = driveClamp(follow + 7 * turnTo(line - c.body - c.beta), -1.9, 1.9);
-        const most = 15 / max(9, c.u);
+        planYaw = driveClamp(follow + 8.5 * turnTo(line - c.body - c.beta), -2.4, 2.4);
+        const most = 36 / max(9, c.u);
         planYaw = follow + driveClamp(planYaw - follow, -most, most);
-        request = mix(request, driveClamp(lockFor(driveClamp(planYaw * c.u, -13, 13)), -0.5, 0.5), held);
+        request = mix(request, driveClamp(lockFor(driveClamp(planYaw * c.u, -14, 14)), -0.5, 0.5), held);
       } else c.planSide = 0;
       const rackSpeed = 1.72 + 1.08 * recovery + manualCatch * (0.42 + 0.76 * sustainedCatch);
       c.delta += driveClamp(request - c.delta, -h2 * rackSpeed, h2 * rackSpeed);
@@ -54158,8 +54155,8 @@ varying vec3 P,N;void main(){gl_FragColor=vec4(winterFog(vec3(.113,.087,.074)*wi
       let eased2 = 0;
       if (held > 1e-3) {
         const firm = held * (1 - 0.7 * sat(pack * 2)) * (c.t - (c.struckCar ?? -9) < 0.35 ? 0.35 : 1), total = Math.hypot(c.u, c.v), was = c.v;
-        c.yawRate += (planYaw - c.yawRate) * (1 - exp(-h2 * 17 * firm));
-        c.v *= exp(-h2 * 10 * firm);
+        c.yawRate += (planYaw - c.yawRate) * (1 - exp(-h2 * 30 * firm));
+        c.v *= exp(-h2 * 22 * firm);
         c.u = Math.sign(c.u) * sqrt(max(0, total * total - c.v * c.v));
         eased2 = (c.v - was) / h2;
       }
@@ -58531,7 +58528,7 @@ vec4 wipeMarks(vec2 p){
       const finish = cabinFinish(T);
       const rubber = finish(mat(1184532, 0.734), [0.118, 0.088, 0.062, 0.16]), black = mat(592137, 0.91), silver = finish(mat(9145224, 0.342, 0.64), [0.061, 0.012, 0.017, 0.127]), steel = finish(mat(3421236, 0.322, 0.53), [0.068, 0.022, 0.028, 0.157]), trim = finish(mat(1775896, 0.546), [0.122, 0.087, 0.078, 0.247], [0.94, 0.76, 0]), plastic = finish(mat(2237222, 0.62), [0.113, 0.13, 0.087, 0.19], [0.48, 0.5, 0]), cloth = mat(chipped ? 7106688 : 3157293, 0.89);
       // The Octavia is trimmed in black over light grey, with blue-grey cloth
-      const pale = finish(mat(7105643, 0.74, 0), [0.17, 0.17, 0.12, 0.22], [0.6, 0.57, 0.72]), upperDoor = finish(mat(2763564, 0.72, 0), [0.2, 0.2, 0.14, 0.24], [0.6, 0.57, 0.72]), fabric2 = mat(3093563, 0.95);
+      const pale = finish(mat(f10 ? 2303013 : 7105643, 0.74, 0), [0.17, 0.17, 0.12, 0.22], [0.6, 0.57, 0.72]), upperDoor = finish(mat(2763564, 0.72, 0), [0.2, 0.2, 0.14, 0.24], [0.6, 0.57, 0.72]), fabric2 = f10 ? finish(mat(1973790, 0.58), [0.22, 0.24, 0.16, 0.26], [0.9, 1, 0.5]) : mat(3093563, 0.95);
       pale.side = T.DoubleSide;
       const vinyl = finish(mat(2236704, 0.548, 0.02), [0.211, 0.245, 0.138, 0.275], [0.64, 0.55, 1], false, 0.186), cushion = finish(mat(2434086, 0.54, 0.016), [0.236, 0.237, 0.16, 0.28], [0.93, 1, 0.51]), soft = finish(mat(1841947, 0.626, 0.017), [0.184, 0.177, 0.146, 0.204], [0.6, 0.57, 0.72]), doorSkin = finish(mat(2302498, 0.52, 0.02), [0.246, 0.212, 0.109, 0.282], [1, 0.94, 1], false, 0.358), doorPull = finish(mat(2236961, 0.466, 0.015), [0.184, 0.175, 0.094, 0.237], [1, 0.97, 0], false, 0.38), knob = finish(mat(2302501, 0.447, 0.016), [0.16, 0.19, 0.107, 0.232], [0, 0, 0], true);
       const lining = chipped ? cloth : null;
@@ -58892,6 +58889,361 @@ vec4 wipeMarks(vec2 p){
           lcdMat.map.needsUpdate = true;
         };
       }
+      // ------------------------------------------------ BMW F10: a low, wide dashboard
+      function f10Cabin(dash2, hub2, rim2) {
+        const TAU2 = 2 * PI, sheet = (w2, h2, px) => {
+          const el = document.createElement("canvas");
+          el.width = Math.round(w2 * px);
+          el.height = Math.round(h2 * px);
+          const g2 = el.getContext("2d");
+          g2.scale(px, px);
+          return g2;
+        };
+        const skin = (g2, glow = 0.5, rough2 = 0.5) => {
+          const tex = new T.CanvasTexture(g2.canvas);
+          tex.colorSpace = T.SRGBColorSpace;
+          tex.anisotropy = 8;
+          return new T.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 16777215, emissiveIntensity: glow, roughness: rough2 });
+        };
+        const label = (g2, text2, x, y, size, color = "#eceeec", weight = 500, align = "center") => {
+          g2.fillStyle = color;
+          g2.font = weight + " " + size + "px Arial,Helvetica,sans-serif";
+          g2.textAlign = align;
+          g2.textBaseline = "middle";
+          g2.fillText(text2, x, y);
+        };
+        const round = (g2, x, y, w2, h2, r, color) => {
+          g2.fillStyle = color;
+          g2.beginPath();
+          g2.roundRect(x, y, w2, h2, r);
+          g2.fill();
+        };
+        const both = (m) => {
+          m.side = T.DoubleSide;
+          return m;
+        };
+        for (const o of dash2.children) o.visible = false;
+        const upper = both(finish(mat(1776411, 0.7, 0), [0.24, 0.24, 0.16, 0.26], [0.7, 0.65, 0.6]));
+        const alu = both(finish(mat(11119017, 0.3, 0.55), [0.05, 0.012, 0.015, 0.1])), bright = finish(mat(13290186, 0.22, 0.7), [0.03, 0.01, 0.01, 0.06]), gloss = finish(mat(657930, 0.16, 0.1), [0.03, 0.02, 0.02, 0.06]);
+        const thread = mat(5592405, 0.9);
+        // --- instruments: two large dials with a small one on each side
+        const W2 = 330, H2 = 126, face = sheet(W2, H2, 5), from = 0.75 * PI, sweep2 = 1.5 * PI;
+        face.fillStyle = "#060708";
+        face.fillRect(0, 0, W2, H2);
+        const gauge = (cx, cy, r, max2, major, minor, format, redFrom = Infinity) => {
+          const halo = face.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
+          halo.addColorStop(0, "#17191c");
+          halo.addColorStop(0.8, "#0a0b0c");
+          halo.addColorStop(1, "#050506");
+          face.fillStyle = halo;
+          face.beginPath();
+          face.arc(cx, cy, r, 0, TAU2);
+          face.fill();
+          for (let i = 0; i <= Math.round(max2 / minor); i++) {
+            const v = i * minor, a = from + sweep2 * v / max2, big = abs(v / major - Math.round(v / major)) < 1e-6;
+            face.strokeStyle = v >= redFrom - 1e-6 ? "#ff4a2c" : "#f2f4f2";
+            face.lineWidth = big ? r * 0.03 : r * 0.013;
+            face.beginPath();
+            face.moveTo(cx + cos(a) * r * (big ? 0.83 : 0.88), cy + sin(a) * r * (big ? 0.83 : 0.88));
+            face.lineTo(cx + cos(a) * r * 0.95, cy + sin(a) * r * 0.95);
+            face.stroke();
+            if (big && format(v) !== "") label(face, format(v), cx + cos(a) * r * 0.67, cy + sin(a) * r * 0.67, r * 0.155, v >= redFrom - 1e-6 ? "#ff6a4c" : "#f2f4f2", 500);
+          }
+        };
+        gauge(113, 60, 51, 260, 20, 10, (v) => v);
+        gauge(219, 60, 51, 7, 1, 0.25, (v) => v, 6.5);
+        gauge(34, 74, 25, 1, 0.5, 0.125, (v) => v === 0 ? "0" : v === 1 ? "1/1" : "");
+        gauge(298, 74, 25, 150, 50, 25, (v) => v ? v : "");
+        label(face, "km/h", 113, 44, 5.4, "#aeb3b2");
+        label(face, "1/min x1000", 219, 44, 4.6, "#aeb3b2");
+        label(face, "\u26FD", 34, 86, 6, "#ffb04a");
+        label(face, "\xB0C", 298, 86, 5, "#aeb3b2");
+        const cluster2 = group(dash2, driverAxisX, 0.905, -0.7);
+        cluster2.rotation.x = -0.2;
+        box(cluster2, black, 0, -4e-3, -0.04, 0.362, 0.16, 0.07, 0.02);
+        const at2 = (x, y, z = 0) => [(x - W2 / 2) * 1e-3, (H2 / 2 - y) * 1e-3, z];
+        piece(cluster2, new T.PlaneGeometry(W2 * 1e-3, H2 * 1e-3), skin(face, 0.45), 0, 0, 1e-3).name = "F10 instruments";
+        for (const [x, y, r] of [[113, 60, 52], [219, 60, 52], [34, 74, 26], [298, 74, 26]]) piece(cluster2, new T.TorusGeometry(r * 1e-3, 13e-4, 8, 72), alu, ...at2(x, y, 3e-3));
+        const hot = new T.MeshStandardMaterial({ color: 16729122, emissive: 16729122, emissiveIntensity: 0.55, roughness: 0.5 });
+        const needle2 = (x, y, r) => {
+          const pivot = group(cluster2, ...at2(x, y, 55e-4));
+          box(pivot, hot, 0.5 * r * 1e-3, 0, 0, 0.86 * r * 1e-3, r * 34e-6, 8e-4, 0);
+          barrel(pivot, gloss, 0, 0, 5e-4, r * 0.17e-3, 5e-3);
+          return pivot;
+        };
+        const speedo = needle2(113, 60, 46), tach = needle2(219, 60, 46), fuel = needle2(34, 74, 21), oil = needle2(298, 74, 21);
+        const pose2 = (n, v) => n.rotation.z = -(from + sweep2 * driveClamp(v, 0, 1.02));
+        pose2(fuel, 0.72);
+        pose2(oil, 0.62);
+        const strip = sheet(150, 15, 10), stripMat = skin(strip, 0.8);
+        piece(cluster2, new T.PlaneGeometry(0.15, 0.015), stripMat, ...at2(166, 116, 16e-4));
+        // --- mouldings: one long hood over the dials and the screen
+        const ramp2 = (a, b, x) => {
+          const t2 = sat((x - a) / (b - a));
+          return t2 * t2 * (3 - 2 * t2);
+        };
+        const X0 = -0.468, X1 = 1.12;
+        const hoodRise = (x) => ramp2(-0.38, -0.2, x) * (1 - ramp2(0.44, 0.66, x)) * (1 - 0.16 * ramp2(0.12, 0.3, x));
+        const opening2 = (x) => ramp2(-0.3, -0.236, x) * (1 - ramp2(0.476, 0.53, x));
+        const faceLine = [[-1.115, 0.91], [-1.05, 0.924], [-0.95, 0.928], [-0.85, 0.924], [-0.78, 0.912], [-0.735, 0.889], [-0.713, 0.862], [-0.702, 0.838], [-0.694, 0.815], [-0.692, 0.796], [-0.7, 0.785], [-0.715, 0.78]];
+        const hoodLine = [[-1.115, 0.91], [-1.05, 0.924], [-0.95, 0.928], [-0.85, 0.926], [-0.74, 0.926], [-0.672, 0.925], [-0.65, 0.918], [-0.645, 0.91], [-0.655, 0.904], [-0.7, 0.9], [-0.765, 0.9], [-0.765, 0.83]];
+        const along2 = (line, v) => {
+          const f = v * (line.length - 1), j = min(line.length - 2, Math.floor(f)), t2 = f - j;
+          const p0 = line[max(0, j - 1)], p1 = line[j], p2 = line[j + 1], p3 = line[min(line.length - 1, j + 2)];
+          return [0, 1].map((i) => 0.5 * (2 * p1[i] + (p2[i] - p0[i]) * t2 + (2 * p0[i] - 5 * p1[i] + 4 * p2[i] - p3[i]) * t2 * t2 + (3 * p1[i] - p0[i] - 3 * p2[i] + p3[i]) * t2 * t2 * t2));
+        };
+        mouldMesh(dash2, upper, "F10 upper dashboard", 260, 66, (u2, v) => {
+          const x = mix(X0, X1, u2), a = along2(faceLine, v), b = along2(hoodLine, v), w2 = opening2(x), rise = hoodRise(x);
+          const y = mix(a[1], b[1], w2), z = mix(a[0], b[0], w2), end = 0.03 * pow(abs(u2 - 0.5) * 2, 14);
+          const lift = rise * (0.068 * ramp2(-1.1, -0.76, z)) * mix(ramp2(0.8, 0.9, y), v > 0.95 ? 0.4 : 1, w2);
+          return [x, y + lift - 0.4 * end, z + 0.018 * rise * ramp2(0.84, 0.92, y) * (1 - w2) - end];
+        });
+        mouldMesh(dash2, upper, "F10 lip under the dials", 90, 10, (u2, v) => {
+          const a = along2([[-0.72, 0.848], [-0.69, 0.846], [-0.672, 0.838], [-0.668, 0.82], [-0.676, 0.8], [-0.7, 0.782]], v), x = mix(-0.268, 0.505, u2);
+          return [x, a[1], a[0] - 0.035 * pow(abs(u2 - 0.5) * 2, 14)];
+        });
+        // The web between the dials and the screen
+        box(dash2, upper, 0.158, 0.905, -0.706, 0.05, 0.13, 0.06, 0.012, -0.12);
+        box(dash2, rubber, 0.33, 0.925, -1.045, 1.36, 4e-3, 0.02, 1e-3);
+        line3(dash2, Array.from({ length: 30 }, (_, i) => {
+          const x = mix(0.56, 1.08, i / 29);
+          return [x, 0.8905, -0.735];
+        }), 11e-4, thread, 60, 6);
+        const lowLine = [[-0.722, 0.785], [-0.7, 0.782], [-0.684, 0.772], [-0.674, 0.745], [-0.67, 0.71], [-0.673, 0.67], [-0.688, 0.628], [-0.72, 0.598], [-0.79, 0.58], [-0.9, 0.575]];
+        mouldMesh(dash2, pale, "F10 lower dashboard", 160, 40, (u2, v) => {
+          const x = mix(X0, X1, u2), a = along2(lowLine, v), knee = 1 - ramp2(0.12, 0.2, x);
+          return [x, mix(a[1], max(a[1], 0.635), knee), a[0] - 0.03 * pow(abs(u2 - 0.5) * 2, 14)];
+        });
+        // Brushed strip with a chrome line under it, from the screen to the door
+        const strip2 = (xa, xb, ya, yb) => {
+          mouldMesh(dash2, alu, "F10 trim strip", 60, 8, (u2, v) => {
+            const x = mix(xa, xb, u2), high = mix(ya, yb, u2), q = v - 0.5;
+            return [x, 0.808 + high * q, -0.6835 + 0.014 * (1 - 4 * q * q) - 0.03 * pow(abs((x - 0.33) / 0.79), 14)];
+          });
+          line3(dash2, Array.from({ length: 20 }, (_, i) => {
+            const x = mix(xa, xb, i / 19);
+            return [x, 0.808 - mix(ya, yb, i / 19) / 2 - 1e-3, -0.681 - 0.03 * pow(abs((x - 0.33) / 0.79), 14)];
+          }), 19e-4, bright, 40, 6);
+        };
+        strip2(0.505, 0.985, 0.042, 0.034);
+        strip2(-0.352, -0.272, 0.034, 0.034);
+        const lid = (u2, v) => {
+          const x = mix(0.545, 1.075, u2), a = along2([[-0.689, 0.764], [-0.67, 0.754], [-0.661, 0.72], [-0.661, 0.68], [-0.674, 0.634], [-0.706, 0.6]], v);
+          return [x, a[1], a[0] - 0.013 * pow(abs(u2 - 0.5) * 2, 18)];
+        };
+        mouldMesh(dash2, pale, "F10 glove box", 60, 24, lid);
+        for (const u2 of [0, 1]) line3(dash2, Array.from({ length: 12 }, (_, i) => lid(u2, i / 11)), 15e-4, rubber, 40, 6);
+        line3(dash2, Array.from({ length: 24 }, (_, i) => lid(i / 23, 0)), 15e-4, rubber, 60, 6);
+        box(dash2, bright, 0.585, 0.742, -0.658, 0.05, 0.014, 8e-3, 3e-3);
+        // Light switch
+        const light2 = group(dash2, -0.36, 0.735, -0.672);
+        box(light2, gloss, 0, 0, 0, 0.088, 0.05, 8e-3, 4e-3);
+        barrel(light2, trim, -0.012, 0, 9e-3, 0.018, 0.014);
+        piece(light2, new T.TorusGeometry(0.0185, 12e-4, 6, 40), bright, -0.012, 0, 0.012);
+        for (const k of [-1, 1]) box(light2, trim, 0.026, k * 0.011, 5e-3, 0.024, 0.016, 4e-3, 2e-3);
+        // --- vents: thin blades with a chrome edge
+        const slat = finish(mat(1447446, 0.45), [0.1, 0.08, 0.05, 0.2]);
+        const vent2 = (parent, x, w2, h2) => {
+          const v2 = group(parent, x, 0, 0);
+          box(v2, black, 0, 0, -4e-3, w2, h2, 4e-3, 1e-3);
+          for (let i = 0; i < 4; i++) box(v2, slat, 0, (i - 1.5) * h2 / 4, 3e-3, w2 - 3e-3, 28e-4, 0.013, 1e-3, -0.25);
+          box(v2, bright, 0, -h2 / 8 - 1e-4, 0.0105, w2 * 0.36, 26e-4, 3e-3, 1e-3);
+          for (const k of [-1, 1]) box(v2, bright, 0, k * (h2 / 2 + 1e-3), 4e-3, w2 + 4e-3, 19e-4, 9e-3, 8e-4);
+          for (const k of [-1, 1]) box(v2, gloss, k * (w2 / 2 + 1e-3), 0, 4e-3, 3e-3, h2, 0.01, 1e-3);
+        };
+        const middle = group(dash2, 0.335, 0.808, -0.682);
+        middle.rotation.set(-0.12, -0.07, 0, "YXZ");
+        box(middle, gloss, 0, 0, -0.014, 0.302, 0.06, 0.03, 6e-3);
+        vent2(middle, -0.083, 0.128, 0.044);
+        vent2(middle, 0.083, 0.128, 0.044);
+        const danger = sheet(24, 12, 20);
+        round(danger, 0, 0, 24, 12, 1.5, "#141517");
+        danger.strokeStyle = "#ff4632";
+        danger.lineWidth = 1;
+        danger.lineJoin = "round";
+        for (const r of [4.6, 2.2]) {
+          danger.beginPath();
+          for (let i = 0; i < 3; i++) danger.lineTo(12 + r * sin(i * TAU2 / 3), 7 - r * cos(i * TAU2 / 3));
+          danger.closePath();
+          danger.stroke();
+        }
+        for (const [x, turn2] of [[-0.41, 0.24], [1.055, -0.24]]) {
+          const pod = group(dash2, x, 0.842, -0.682);
+          pod.rotation.set(-0.12, turn2, 0, "YXZ");
+          box(pod, upper, 0, 0, -0.012, 0.118, 0.066, 0.034, 0.012);
+          vent2(group(pod, 0, 0, 0.01), 0, 0.098, 0.044);
+        }
+        // --- the wide screen beside the dials, turned to the driver
+        const SW = 252, SH = 96, map2 = sheet(SW, SH, 5), mapMat = skin(map2, 0.85, 0.25);
+        const screen2 = group(dash2, 0.33, 0.908, -0.712);
+        screen2.rotation.set(-0.16, -0.09, 0, "YXZ");
+        screen2.name = "F10 screen";
+        box(screen2, gloss, 0, 0, -0.012, 0.278, 0.118, 0.024, 7e-3);
+        piece(screen2, new T.PlaneGeometry(SW * 1e-3, SH * 1e-3), mapMat, 0, 0, 7e-4);
+        // --- centre stack: radio above, climate below
+        const stackLine = [[-0.7, 0.784], [-0.676, 0.778], [-0.66, 0.762], [-0.648, 0.7], [-0.63, 0.62], [-0.606, 0.545], [-0.57, 0.5], [-0.52, 0.48], [-0.44, 0.475]];
+        mouldMesh(dash2, pale, "F10 console surround", 48, 40, (u2, v) => {
+          const a = along2(stackLine, v), half2 = mix(0.185, 0.152, ramp2(0, 0.75, v)), q = (u2 - 0.5) * 2;
+          return [0.34 + half2 * q, a[1], a[0] - 0.075 * pow(abs(q), 5) + 0.004 * (1 - q * q)];
+        });
+        const CW = 262, CH = 168, front2 = sheet(CW, CH, 5);
+        round(front2, 0, 0, CW, CH, 4, "#0c0d0e");
+        const key2 = (x, y, w2, h2, text2, size = 6.4, color = "#dfe2e0") => {
+          round(front2, x, y, w2, h2, 1.6, "#1d1f22");
+          front2.fillStyle = "#3b3f44";
+          front2.fillRect(x + 1.5, y + 0.4, w2 - 3, 0.6);
+          if (text2 !== "") label(front2, text2, x + w2 / 2, y + h2 / 2 + 0.4, size, color);
+        };
+        round(front2, 58, 8, 146, 7, 2, "#020202");
+        front2.fillStyle = "#8f9598";
+        front2.fillRect(58, 16.4, 146, 0.7);
+        key2(10, 7, 40, 12, "\u23CF");
+        key2(212, 7, 40, 12, "AUX", 5.6);
+        for (let i = 0; i < 8; i++) key2(10 + i * 30.6 - (i > 3 ? 1 : 0) + (i > 3 ? 2.4 : 0), 52, 27, 13, i + 1, 7);
+        for (const [t2, x] of [["\u25C2\u25C2", 10], ["AM", 48], ["FM", 176], ["\u25B8\u25B8", 214]]) key2(x, 28, 36, 14, t2, 6.4);
+        front2.fillStyle = "#8f9598";
+        front2.fillRect(8, 74, CW - 16, 0.9);
+        for (const [x, t2] of [[56, "21.5"], [206, "21.5"]]) {
+          round(front2, x - 19, 84, 38, 17, 2, "#050505");
+          label(front2, t2, x, 93, 12, "#ffb45c", 500);
+        }
+        round(front2, 88, 84, 86, 17, 2, "#050505");
+        label(front2, "AUTO", 104, 93, 7, "#ffb45c");
+        for (let i = 0; i < 7; i++) {
+          front2.fillStyle = i < 3 ? "#ffb45c" : "#4a3a26";
+          front2.fillRect(124 + i * 6.4, 97 - i * 1.4 - 2, 4.6, i * 1.4 + 2);
+        }
+        for (const [i, t2] of ["\u2744", "MAX", "A/C", "\u21BB", "REAR", "SYNC"].entries()) key2(66 + i * 22, 110, 20, 13, t2, 5);
+        for (let i = 0; i < 6; i++) key2(66 + i * 22, 128, 20, 13, ["\u2212", "\u273B", "+", "\u25B3", "\u25B7", "\u25BD"][i], 7);
+        for (const x of [10, 222]) {
+          key2(x, 146, 30, 13, "\u2668", 8, "#ffb45c");
+        }
+        label(front2, "P", 131, 153, 9, "#dfe2e0", 700);
+        const stack2 = group(dash2, 0.335, 0.688, -0.638);
+        stack2.name = "F10 centre console";
+        stack2.rotation.set(-0.18, -0.07, 0, "YXZ");
+        box(stack2, gloss, 0, 0, -0.012, 0.272, 0.178, 0.024, 7e-3);
+        piece(stack2, new T.PlaneGeometry(CW * 1e-3, CH * 1e-3), skin(front2, 0.22, 0.32), 0, 0, 7e-4);
+        const cp = (x, y, z = 0) => [(x - CW / 2) * 1e-3, (CH / 2 - y) * 1e-3, z];
+        for (const [x, y, r] of [[131, 35, 0.0125], [36, 124, 0.0165], [226, 124, 0.0165]]) {
+          barrel(stack2, trim, ...cp(x, y, 8e-3), r, 0.016);
+          piece(stack2, new T.TorusGeometry(r, 13e-4, 8, 44), bright, ...cp(x, y, 0.016));
+        }
+        piece(stack2, new T.PlaneGeometry(0.024, 0.012), skin(danger, 0.4), ...cp(131, 153, 1e-3));
+        // --- tunnel: lever in a leather boot, and the round controller beside it
+        const leather = both(finish(mat(1381653, 0.6), [0.24, 0.24, 0.16, 0.3], [0.9, 1, 0.5]));
+        mouldMesh(c, leather, "Gear lever boot", 64, 22, (u2, v) => {
+          const a = u2 * TAU2, q = pow(v, 0.62), fold = 45e-4 * sin(v * 21 + 1.2 * sin(a * 2)) * (1 - v) * ramp2(0, 0.15, v);
+          const sq = 1 / pow(pow(abs(cos(a)), 4) + pow(abs(sin(a)), 4), 0.25), r = mix(0.058 * mix(sq, 1, v), 0.0145, q) + fold;
+          return [0.32 + r * cos(a), 0.571 + 0.072 * v, -0.392 + 1.22 * r * sin(a) * mix(1, 0.82, v)];
+        });
+        box(c, alu, 0.334, 0.5655, -0.345, 0.222, 0.012, 0.31, 6e-3);
+        box(c, gloss, 0.334, 0.567, -0.345, 0.206, 0.013, 0.294, 6e-3);
+        const dial2 = group(c, 0.402, 0.576, -0.262);
+        barrel(dial2, gloss, 0, 0, 0, 0.034, 8e-3, 0);
+        barrel(dial2, trim, 0, 0.011, 0, 0.026, 0.02, 0);
+        barrel(dial2, alu, 0, 0.022, 0, 0.0245, 3e-3, 0);
+        for (const [x, z] of [[-0.05, -0.02], [-0.05, 0.012], [0.03, 0.056]]) box(dial2, trim, x, 1e-3, z, 0.028, 6e-3, 0.018, 2e-3);
+        for (const k of [-1, 1]) line3(c, [[0.336 + k * 0.142, 0.553, -0.47], [0.336 + k * 0.146, 0.557, -0.2], [0.336 + k * 0.14, 0.557, 0.1]], 5e-3, pale, 20, 8);
+        // --- steering wheel: the leather rim stays, the middle is new
+        for (const o of [...rim2.children]) if (!/rim$|inner rim/i.test(o.name) || /Horn/.test(o.name)) o.visible = false;
+        const pad2 = both(finish(mat(1579032, 0.6, 0.015), [0.2, 0.22, 0.14, 0.24], [0.9, 1, 0.5]));
+        const cushionAt = (a) => {
+          const sa = sin(a), ca = cos(a);
+          return 0.0715 + 0.014 * pow(abs(ca), 3) * (sa < 0.35 ? 1 : 0.3) - 0.004 * max(0, sa) + 0.006 * max(0, -sa);
+        };
+        mouldMesh(rim2, pad2, "F10 airbag cushion", 80, 14, (u2, v) => {
+          const a = u2 * TAU2, q = v * 1.12, r = cushionAt(a) * min(1, q), drop = q > 1 ? (q - 1) * 0.3 : 0;
+          return [r * cos(a), r * sin(a) - 3e-3, 0.013 - 0.024 * pow(min(1, q), 6) - drop + 6e-3 * (1 - q * q) * (q < 1 ? 1 : 0)];
+        }, true);
+        mouldMesh(rim2, rubber, "F10 airbag split line", 80, 1, (u2, v) => {
+          const a = u2 * TAU2, r = cushionAt(a) * (0.93 + 0.012 * v), q = r / cushionAt(a);
+          return [r * cos(a), r * sin(a) - 3e-3, 0.0137 - 0.024 * pow(q, 6) + 6e-3 * (1 - q * q)];
+        }, true).material.side = T.DoubleSide;
+        for (const k of [-1, 1]) {
+          const arm2 = group(rim2);
+          arm2.rotation.z = k > 0 ? 0.05 : PI - 0.05;
+          box(arm2, pad2, 0.122, 0, -0.016, 0.115, 0.058, 0.022, 0.011);
+          box(arm2, alu, 0.13, 0, -4e-3, 0.074, 0.044, 6e-3, 5e-3);
+          box(arm2, gloss, 0.122, 0, -1e-3, 0.05, 0.034, 6e-3, 4e-3);
+          for (const j of [-1, 1]) box(arm2, trim, 0.122 + j * 0.0125, 0, 25e-4, 0.02, 0.026, 3e-3, 2e-3);
+        }
+        const foot2 = group(rim2);
+        foot2.rotation.z = -PI / 2;
+        box(foot2, pad2, 0.118, 0, -0.018, 0.12, 0.05, 0.02, 9e-3);
+        for (const k of [-1, 1]) box(foot2, alu, 0.123, k * 0.017, -7e-3, 0.1, 9e-3, 6e-3, 3e-3);
+        // A plain round badge, no maker's mark
+        barrel(rim2, gloss, 0, 2e-3, 0.0168, 0.021, 3e-3);
+        piece(rim2, new T.TorusGeometry(0.0212, 15e-4, 8, 56), bright, 0, 2e-3, 0.0185);
+        let shown = "", lastT2 = null, run2 = 0;
+        const paintMap = (minute, km) => {
+          const g2 = map2, clock2 = 12 + Math.floor((minute + 40) / 60) % 12 + ":" + String((minute + 40) % 60).padStart(2, "0");
+          g2.fillStyle = "#10161d";
+          g2.fillRect(0, 0, SW, SH);
+          g2.save();
+          g2.beginPath();
+          g2.rect(0, 13, 168, SH - 13);
+          g2.clip();
+          g2.fillStyle = "#1c2a2a";
+          g2.fillRect(0, 13, 168, SH);
+          for (const [x, y, w2, h2, col] of [[8, 20, 44, 26, "#24402f"], [104, 52, 60, 40, "#24402f"], [112, 16, 40, 18, "#23405c"]]) round(g2, x, y, w2, h2, 6, col);
+          g2.lineCap = "round";
+          const roads = [[[-5, 74], [60, 60], [180, 72]], [[24, 10], [34, 60], [20, 110]], [[150, 0], [128, 50], [150, 110]]];
+          for (const r of roads) {
+            g2.strokeStyle = "#5c6a72";
+            g2.lineWidth = 2.4;
+            g2.beginPath();
+            g2.moveTo(...r[0]);
+            g2.quadraticCurveTo(...r[1], ...r[2]);
+            g2.stroke();
+          }
+          for (const [col, w2] of [["#0f3d6b", 9], ["#3f9bff", 6]]) {
+            g2.strokeStyle = col;
+            g2.lineWidth = w2;
+            g2.beginPath();
+            g2.moveTo(78, 110);
+            g2.bezierCurveTo(80, 70, 96, 52, 82, 8);
+            g2.stroke();
+          }
+          g2.fillStyle = "#fff";
+          g2.beginPath();
+          g2.moveTo(81.5, 66);
+          g2.lineTo(87.5, 81);
+          g2.lineTo(81, 77.5);
+          g2.lineTo(74.500, 81);
+          g2.fill();
+          g2.restore();
+          g2.fillStyle = "#0a0e13";
+          g2.fillRect(0, 0, SW, 13);
+          label(g2, "\u041D\u0430\u0432\u0438\u0433\u0430\u0446\u0438\u044F", 6, 7, 7, "#dfe6ec", 500, "left");
+          label(g2, clock2, SW - 6, 7, 7.5, "#dfe6ec", 500, "right");
+          g2.fillStyle = "#e8762b";
+          g2.fillRect(0, 12.4, SW, 0.8);
+          label(g2, "\u041F\u0440\u043E\u0439\u0434\u0435\u043D\u043E", 176, 28, 6.4, "#93a1ad", 500, "left");
+          label(g2, (km / 10).toFixed(1) + " \u043A\u043C", 176, 41, 12, "#fff", 500, "left");
+          label(g2, "\u0412 \u043F\u0443\u0442\u0438", 176, 62, 6.4, "#93a1ad", 500, "left");
+          label(g2, minute + " \u043C\u0438\u043D", 176, 75, 12, "#fff", 500, "left");
+          mapMat.map.needsUpdate = true;
+          strip.fillStyle = "#050607";
+          strip.fillRect(0, 0, 150, 15);
+          label(strip, clock2, 4, 8, 8, "#ffb45c", 500, "left");
+          label(strip, "+24.0\xB0C", 75, 8, 8, "#ffb45c");
+          label(strip, 164210 + Math.floor(km / 10) + " km", 146, 8, 8, "#ffb45c", 500, "right");
+          stripMat.map.needsUpdate = true;
+        };
+        octaviaUpdate = (t, kmh, rpm) => {
+          pose2(tach, rpm * 1.35 / 7e3);
+          pose2(speedo, kmh / 260);
+          if (lastT2 === null || t < lastT2) run2 = 0;
+          else run2 += min(1, t - lastT2) * kmh / 3600;
+          lastT2 = t;
+          const minute = Math.floor(t / 60), km = Math.floor(run2 * 10), key3 = minute + "|" + km;
+          if (key3 === shown) return;
+          shown = key3;
+          paintMap(minute, km);
+        };
+        octaviaUpdate(0, 0, 0);
+      }
       const dash = group(c);
       dash.name = "Moulded dashboard";
       fitCowl(dash, vinyl, soft, black, rubber, trim);
@@ -59045,7 +59397,8 @@ vec4 wipeMarks(vec2 p){
         }
       }
       const rim = buildWheel(T, hub), moveHands = buildArms(T, c, {});
-      if (chipped) octaviaCabin(dash, hub, rim);
+      if (octavia) octaviaCabin(dash, hub, rim);
+      if (f10) f10Cabin(dash, hub, rim);
       const worn = /* @__PURE__ */ new Set();
       rim.traverse((o) => {
         if (!o.isMesh || !o.material.normalMap || worn.has(o.material)) return;
@@ -59111,6 +59464,7 @@ vec4 wipeMarks(vec2 p){
           D(rubber, 0.105, 0.932, 6e-3, 1.936, 0.012, 0.028, 5e-3);
           D(rubber, 0.04, 0.8, 0.021, 1.8, 5e-3, 0.032, 1e-3);
           D(pale, 0.04, 0.742, 0.02, 1.8, 0.108, 0.04, 0.018);
+          if (f10) D(silver, 0.04, 0.752, 0.052, 1.5, 0.03, 0.014, 5e-3);
           D(fabric2, -0.12, 0.7, 0.032, 0.86, 0.16, 0.034, 0.016);
           D(pale, 0.04, 0.47, 0.02, 1.82, 0.27, 0.05, 0.022);
           // Armrest: a long cushion that rises towards the pull
@@ -61459,7 +61813,7 @@ ${phoneLayout ? `   vec3 through=outside+cameraScatter(uv,drops.xy+slope*.58,str
             return pen.fill((g, v) => g.ellipse(v.x(x), v.y(y), r * v.S, r * squash * v.S, 0, 0, 7), c, mark);
           },
           rect(x, y, w2, h2, r, c, mark = "trim") {
-            return pen.fill((g, v) => g.roundRect(v.x(x - w2 / 2), v.y(y + h2 / 2), w2 * v.S, h2 * v.S, r * v.S), c, mark);
+            return pen.fill((g, v) => g.roundRect(Math.min(v.x(x - w2 / 2), v.x(x + w2 / 2)), v.y(y + h2 / 2), w2 * v.S, h2 * v.S, r * v.S), c, mark);
           },
           text(x, y, size, words, c, font = "600") {
             colour.save();
@@ -61997,6 +62351,45 @@ ${phoneLayout ? `   vec3 through=outside+cameraScatter(uv,drops.xy+slope*.58,str
             for (const k of [-1, 1]) pen.lamp([[k * 0.6, 0.6], [k * 0.98, 0.6], [k * 0.98, 0.82], [k * 0.6, 0.82]], [[k * 0.71, 0.71, 0.08], [k * 0.87, 0.71, 0.075]]).rect(k * 0.94, 1.12, 0.1, 0.16, 0.01, "#e2791c", "blinker");
           },
           glow: [[0.92, 0.78, 4.11], [0.79, 0.71, -4.18]]
+        }),
+        // 8: BMW F10
+        model({
+          z0: -2.45, z1: 2.45, half: 0.93, high: 1.464, zf: -1.618, zr: 1.35, wheel: 0.338, arch: 0.382, rim: 0, plate: "AC 5280 BX", lean: 0.47, noseW: 0.86, tailW: 0.875,
+          top: [[-2.45, 0.56], [-2.43, 0.7], [-2.32, 0.795], [-1.9, 0.905], [-1.05, 1.02], [-0.98, 1.035], [-0.08, 1.4], [0.3, 1.46], [0.7, 1.455], [1.25, 1.35], [1.86, 1.1], [2.2, 1.075], [2.36, 1.045], [2.41, 0.86], [2.45, 0.56]],
+          belt: [[-2.45, 0.64], [-1.9, 0.8], [-1, 0.93], [0.6, 0.98], [2.45, 1.0]],
+          corners: [-0.98, -0.08, 1.86, 2.36],
+          extra: mirrors(-0.62, 1.07, 0.9),
+          draw(pen, s2) {
+            lower(pen, s2, 0);
+            crease(pen, [[-2.2, 0.77], [-1.2, 0.86], [0.8, 0.885], [2.35, 0.9]]);
+            crease(pen, [[-1.1, 0.36], [0.5, 0.38], [0.9, 0.44]]);
+            cabinSide(pen, [[-0.8, 1.01], [-0.06, 1.335, -0.42, 1.2], [0.32, 1.392], [0.72, 1.386], [1.2, 1.29], [1.5, 1.14, 1.42, 1.2], [1.36, 1.06]], [0.04, 0.92], 1.01);
+            pen.rect(0.26, 1.2, 0.085, 0.38, 0, "#0c0d0e", "shine").line([[1.12, 1.05], [1.18, 1.28]], "#0c0d0e", 0.05, "shine").line([[-0.8, 1.01], [1.36, 1.06], [1.5, 1.14, 1.47, 1.07], [1.2, 1.295, 1.42, 1.2], [0.72, 1.39], [0.32, 1.396], [-0.06, 1.34], [-0.8, 1.01, -0.42, 1.2]], chrome, 0.014, "shine");
+            doors(pen, [[[-0.88, 1.0], [-0.96, 0.76], [-0.9, 0.3], [0.2, 0.28], [0.27, 1.03]], [[0.24, 0.28], [0.86, 0.3], [0.93, 0.52, 0.88, 0.4], [1.26, 0.8, 1.04, 0.76], [1.3, 1.05]], [[-1.06, 1.0], [-1.03, 0.82], [-1.06, 0.3]]], [0.08, 1.06], 0.885);
+            pen.on("side").rect(-1.16, 0.7, 0.1, 0.035, 0.01, "#d8882f", "blinker").fill([[-2.45, 0.66], [-2.12, 0.71], [-1.96, 0.84], [-2.26, 0.8]], "#a9b5bb", "dullLamp").line([[-2.4, 0.67], [-2.13, 0.715]], "#f6fafc", 0.014, "lamp").tail([[2.05, 0.84], [2.47, 0.79], [2.47, 0.98], [2.12, 1.0]]).seam((g, v) => g.arc(v.x(1.72), v.y(0.93), 0.085 * v.S, 0, 7));
+            screens(pen, [-0.98, -0.1], [0.82, 1.78], 0.71);
+            pen.on("top").seam([[-2.28, -0.64], [-1.9, -0.79], [-1.0, -0.82], [-1.04, 0, -1.12, -0.4], [-1.0, 0.82, -1.12, 0.4], [-1.9, 0.79], [-2.28, 0.64]]);
+            for (const k of [-1, 1]) pen.shade([[-2.25, k * 0.2], [-1.1, k * 0.42]], "#bdbdbd", 0.02, 0.03).shade([[-2.2, k * 0.5], [-1.1, k * 0.66]], "#c8c8c8", 0.02, 0.03);
+            pen.seam([[1.88, -0.76], [1.88, 0.76]]).fill([[0.02, -0.46], [0.6, -0.48], [0.6, 0.48], [0.02, 0.46]], "#14181b", "shine").rect(0.98, 0, 0.13, 0.04, 0.01, "#fff", "paint");
+            pen.on("front");
+            for (const k of [-1, 1]) {
+              const kidney = [[k * 0.025, 0.565], [k * 0.2, 0.575], [k * 0.265, 0.66], [k * 0.23, 0.755], [k * 0.04, 0.755]];
+              pen.fill(kidney, "#0a0b0c", "shine");
+              for (let i = 1; i < 8; i++) pen.line([[k * (0.03 + i * 0.027), 0.58], [k * (0.032 + i * 0.027), 0.745]], "#4b5053", 7e-3);
+              pen.line(kidney, chrome, 0.02, "shine", true);
+              pen.fill([[k * 0.33, 0.64], [k * 0.8, 0.68], [k * 0.88, 0.82], [k * 0.72, 0.8], [k * 0.36, 0.735]], "#20262a", "shine").line([[k * 0.33, 0.64], [k * 0.8, 0.68], [k * 0.88, 0.82], [k * 0.72, 0.8], [k * 0.36, 0.735]], "#0d0f10", 0.012, "shine", true);
+              for (const x of [0.45, 0.62]) pen.round(k * x, x < 0.5 ? 0.69 : 0.712, 0.05, "#e9f0f3", "lamp").round(k * x, x < 0.5 ? 0.69 : 0.712, 0.036, "#6c777d", "shine").round(k * x, x < 0.5 ? 0.69 : 0.712, 0.018, "#f4f8fa", "lamp");
+              pen.line([[k * 0.35, 0.74], [k * 0.72, 0.795]], "#f0f5f8", 0.012, "lamp").line([[k * 0.72, 0.7], [k * 0.81, 0.79]], "#e2913c", 0.02, "blinker");
+              pen.fill([[k * 0.52, 0.3], [k * 0.8, 0.34], [k * 0.82, 0.46], [k * 0.56, 0.44]], "#101112").round(k * 0.7, 0.4, 0.042, "#e4eaed", "shine");
+            }
+            pen.round(0, 0.795, 0.036, chrome, "shine").round(0, 0.795, 0.026, "#1b1e21", "shine").fill([[-0.46, 0.28], [0.46, 0.28], [0.5, 0.42], [-0.5, 0.42]], "#0d0e0f").plate(0.48).seam([[-0.82, 0.835], [-0.35, 0.775], [0.35, 0.775], [0.82, 0.835]]);
+            pen.on("rear");
+            for (const k of [-1, 1]) pen.tail([[k * 0.46, 0.83], [k * 0.9, 0.78], [k * 0.91, 0.97], [k * 0.52, 0.985]], [[[[k * 0.51, 0.9], [k * 0.66, 0.89], [k * 0.66, 0.925], [k * 0.52, 0.935]], "#dcdcda", "shine"], [[[k * 0.68, 0.925], [k * 0.89, 0.915], [k * 0.89, 0.945], [k * 0.68, 0.955]], "#e2791c", "blinker"]]).line([[k * 0.5, 0.86], [k * 0.88, 0.825]], "#ff5a4a", 0.014, "lamp").line([[k * 0.52, 0.965], [k * 0.88, 0.962]], "#ff5a4a", 0.01, "lamp");
+            pen.round(0, 0.955, 0.04, chrome, "shine").round(0, 0.955, 0.029, "#1b1e21", "shine").text(0.36, 0.955, 0.055, "528i", "#5b6063").seam([[-0.76, 1.03], [-0.62, 1.0], [-0.55, 0.64], [0.55, 0.64], [0.62, 1.0], [0.76, 1.03]]).plate(0.76).rect(0, 0.86, 0.5, 0.022, 0.008, "#fff", "paint").line([[-0.25, 0.845], [0.25, 0.845]], "#4a4a4a", 8e-3, "paint").fill([[-0.8, 0.27], [0.8, 0.27], [0.72, 0.4], [-0.72, 0.4]], "#17181a");
+            for (const x of [-0.6, 0.6]) pen.round(x, 0.32, 0.045, chrome, "shine").round(x, 0.32, 0.035, "#060606");
+            pen.rect(-0.72, 0.47, 0.18, 0.03, 0.01, "#a50f12", "shine").rect(0.72, 0.47, 0.18, 0.03, 0.01, "#a50f12", "shine");
+          },
+          glow: [[0.68, 0.88, 2.47], [0.55, 0.7, -2.47]]
         })
       ];
       const vertexShader = LANTERN_VERTEX + `
@@ -62283,7 +62676,7 @@ void main(){float a=.74*slab(C,foot-vec2(.08,.05),.26);float sun=0.;for(int i=0;
             for (const w2 of wheels) w2.visible = away < 230;
             root.position.set(o.x, ground, -o.s);
             root.rotation.set(Math.atan2(roadAt(o.s + f, o.x) - roadAt(o.s - f, o.x), 2.6), -o.body, 0);
-            slot.dress(o.type ? o.type + 5 : [1, 0, 2, 3, 4, 5][o.look < 0.2 ? 0 : o.look < 0.38 ? 1 : o.look < 0.59 ? 2 : o.look < 0.77 ? 3 : o.look < 0.92 ? 4 : 5], away > (slot.close ? 75 : 62));
+            slot.dress(o.type ? o.type + 5 : [1, 0, 2, 3, 4, 5, 8][o.look < 0.2 ? 0 : o.look < 0.38 ? 1 : o.look < 0.59 ? 2 : o.look < 0.77 ? 3 : o.look < 0.87 ? 4 : o.look < 0.94 ? 5 : 6], away > (slot.close ? 75 : 62));
             slot.close = away < 68;
             if (fresh2) own.paint.value.set(o.type ? workPaint[o.paint % workPaint.length] : trafficPaint[o.paint % trafficPaint.length]).multiplyScalar(0.86);
             own.solid.value = 1;
@@ -62303,7 +62696,7 @@ void main(){float a=.74*slab(C,foot-vec2(.08,.05),.26);float sun=0.;for(int i=0;
             if (!slot || quiet > 7e3 || abs(pose.s - st.s) > 420) continue;
             const { root, own, wheels } = slot, flags = p.state[13], along = p.state[9] * cos(pose.body) + p.state[10] * sin(pose.body);
             root.visible = true;
-            slot.dress(flags & 16 ? 1 : 0, abs(pose.s - st.s) > 75);
+            slot.dress(flags & 128 ? 8 : flags & 16 ? 1 : 0, abs(pose.s - st.s) > 75);
             own.beam.value = flags & 32 ? 1 : 0;
             own.blink.value = 0;
             own.whirl.value = smoothEdge(3, 9, abs(along));
@@ -63175,7 +63568,7 @@ varying vec2 v;void main(){v=uv; gl_Position=vec4(position.xy,0.,1.);}`, fragmen
         wiper,
         wave,
         waveClock: wave ? c.t + rallySeed % 10007 * 0.137 : 0,
-        rpm: c.rpm,
+        rpm: c.rpm * (f10 ? 1.35 : 1),
         gear: c.gear,
         gas: c.crashing ? 0 : c.gas,
         brake: c.brake,
@@ -67212,16 +67605,15 @@ ${phoneLayout ? `         for(int i=0;i<6;i++){
         const garage = make("button", { type: "button", id: "carPick" });
         const garageLabel = () => {
           garage.innerHTML = icon("M3 16v-4l2.500-5.500h10L20 11l1.500 1.500V16zM7 18.500a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 18.500a2 2 0 1 0 0-4 2 2 0 0 0 0 4z".replaceAll("500", "5")) + "<span></span>";
-          garage.lastChild.textContent = chipped ? "Octavia TDI 4×4 чип" : "E34";
+          garage.lastChild.textContent = octavia ? "Octavia TDI 4×4 чип" : f10 ? "BMW F10 528i" : "BMW E34";
         };
-        garage.onclick = () => {
-          chipped = !chipped;
-          setGears();
+        garage.kind = ride;
+        garage.pick = (kind) => {
+          if (kind === ride) return;
           try {
-            localStorage.setItem("minus34.car", chipped ? "octavia" : "stock");
+            localStorage.setItem("minus34.car", kind);
           } catch {
           }
-          garageLabel();
           openCourse(myCourse, true);
         };
         garageLabel();
@@ -67393,7 +67785,7 @@ ${phoneLayout ? `         for(int i=0;i<6;i++){
           nextSend = now + (mode === "run" || mode === "crash" ? 33 : 250);
           const r = (v, k) => Math.round(v * k) / k, parked = mode !== "run" && mode !== "crash";
           const u2 = parked ? 0 : car.u, v = parked ? 0 : car.v, cb = cos(car.body), sb = sin(car.body);
-          const flags = (car.brake > 0.08 ? 1 : 0) | (car.gear < 0 ? 2 : 0) | (car.crashing ? 4 : 0) | (chipped ? 16 : 0) | (lampsUp ? 32 : 0) | (hornUp ? 64 : 0);
+          const flags = (car.brake > 0.08 ? 1 : 0) | (car.gear < 0 ? 2 : 0) | (car.crashing ? 4 : 0) | (chipped ? 16 : 0) | (f10 ? 128 : 0) | (lampsUp ? 32 : 0) | (hornUp ? 64 : 0);
           // The state belongs to the last completed physics step, not to this frame.
           northOnline.send(previousFrame - carry * 1e3, [
             r(car.s, 1e3),
@@ -67574,7 +67966,7 @@ ${phoneLayout ? `         for(int i=0;i<6;i++){
         } catch {
         }
         for (const [b, v] of handlingButtons) b.setAttribute("aria-pressed", v === easy);
-        for (const n of handlingNotes) n.textContent = easy ? say("Клавиша перестраивает в соседний ряд, ряд держится сам. Занос только с ручника.", "A key moves you one lane over and the lane holds itself. Slides only with the handbrake.") : say("Руль, сцепление и заносы как у настоящей машины.", "Steering, grip and slides like in a real car.");
+        for (const n of handlingNotes) n.textContent = easy ? say("Машина легко идёт за клавишами на любой скорости и не срывается. Занос только с ручника.", "The car follows the keys easily at any speed and never lets go. Slides only with the handbrake.") : say("Руль, сцепление и заносы как у настоящей машины.", "Steering, grip and slides like in a real car.");
       }
       function handlingSwitch() {
         const box2 = fresh("div", { className: "seg", role: "group" });
@@ -67600,14 +67992,24 @@ ${phoneLayout ? `         for(int i=0;i<6;i++){
         get("chooseRally").append(fresh("kbd", { textContent: "W" }));
         const rows = fresh("div", { className: "rows" });
         const row2 = (ru, en, control) => rows.append(fresh("div", {}, phrase(fresh("span", { className: "name" }), ru, en), control));
-        if (get("carPick")) row2("Машина", "Car", get("carPick"));
+        if (get("carPick")) {
+          const pick = get("carPick").pick, cars = fresh("div", { className: "seg", id: "cars", role: "group" });
+          cars.setAttribute("aria-label", "Машина");
+          for (const [kind, name] of [["octavia", "Octavia"], ["f10", "BMW F10"], ["stock", "E34"]]) {
+            const b = fresh("button", { type: "button", textContent: name, onclick: () => pick(kind) });
+            b.setAttribute("aria-pressed", kind === ride);
+            cars.append(b);
+          }
+          get("carPick").remove();
+          row2("Машина", "Car", cars);
+        }
         row2("Управление", "Handling", handlingSwitch());
         const links = fresh("div", { className: "links" });
         for (const id of ["roomOpen", "showRecords", "driverEdit"]) if (get(id)) links.append(get(id));
         home.append(fresh("div", {}, top2, sub2), go2, rows, note2(), links);
         intro.append(home);
         const keys2 = fresh("div", { id: "homeKeys" });
-        for (const [caps, ru, en] of [["W S", "Газ, тормоз", "Throttle, brake"], ["A D", "Перестроиться", "Change lanes"], ["Q", "Моргнуть дальним", "Flash the high beam"], ["G", "Гудок", "Horn"], ["R", "Вернуться в полосу", "Back into the lane"], ["Esc", "Пауза и настройки", "Pause and settings"]])
+        for (const [caps, ru, en] of [["W S", "Газ, тормоз", "Throttle, brake"], ["A D", "Руль", "Steer"], ["Q", "Моргнуть дальним", "Flash the high beam"], ["G", "Гудок", "Horn"], ["R", "Вернуться в полосу", "Back into the lane"], ["Esc", "Пауза и настройки", "Pause and settings"]])
           keys2.append(fresh("span", {}, ...caps.split(" ").map((c) => fresh("kbd", { textContent: c }))), phrase(fresh("div"), ru, en));
         intro.append(keys2);
         // The pause sheet starts with what one opens it for.
